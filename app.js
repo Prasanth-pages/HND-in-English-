@@ -2,7 +2,9 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/fireba
 import { getFirestore, collection, addDoc, getDocs, query, orderBy, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
 
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+// ==========================================
+// 1. FIREBASE CONFIG (HND English ATI)
+// ==========================================
 const firebaseConfig = {
   apiKey: "AIzaSyCM2_2lFcp9sb6UI4ZP19yqv8b52VXzZlE",
   authDomain: "hnd-english-ati.firebaseapp.com",
@@ -12,6 +14,8 @@ const firebaseConfig = {
   appId: "1:550299136719:web:8f379fe837a273c24e7dba",
   measurementId: "G-VTNLGXKKSE"
 };
+
+// Change this to your secret Admin Passcode
 const ADMIN_PASSCODE = "ATI2026";
 
 const isConfigured = firebaseConfig.apiKey !== "YOUR_API_KEY";
@@ -29,12 +33,71 @@ if (isConfigured) {
 const NOTES_CACHE_KEY = 'cached_notes_list';
 const NOTICE_CACHE_KEY = 'cached_assignment_notice';
 const OFFLINE_URLS_KEY = 'saved_offline_urls';
+const ADMIN_AUTH_KEY = 'is_ati_admin_logged_in';
 
 let allNotes = JSON.parse(localStorage.getItem(NOTES_CACHE_KEY) || '[]');
 let savedOfflineUrls = JSON.parse(localStorage.getItem(OFFLINE_URLS_KEY) || '[]');
+let isAdmin = sessionStorage.getItem(ADMIN_AUTH_KEY) === 'true';
 let currentFilter = 'All';
 let showOfflineOnly = false;
 
+// ==========================================
+// 2. ADMIN LOGIN / LOGOUT CONTROLS
+// ==========================================
+function syncAdminUI() {
+  const uploadBtn = document.getElementById('adminUploadBtn');
+  const editNoticeBtn = document.getElementById('editNoticeBtn');
+  const authBtn = document.getElementById('adminAuthBtn');
+
+  if (isAdmin) {
+    uploadBtn.classList.remove('hidden');
+    editNoticeBtn.classList.remove('hidden');
+    authBtn.textContent = 'Admin Logout';
+    authBtn.className = 'text-xs bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-semibold px-3 py-1.5 rounded-lg transition';
+  } else {
+    uploadBtn.classList.add('hidden');
+    editNoticeBtn.classList.add('hidden');
+    authBtn.textContent = 'Admin Login';
+    authBtn.className = 'text-xs bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-400/30 font-semibold px-3 py-1.5 rounded-lg transition';
+  }
+}
+
+window.handleAdminAuthClick = function() {
+  if (isAdmin) {
+    isAdmin = false;
+    sessionStorage.removeItem(ADMIN_AUTH_KEY);
+    syncAdminUI();
+    return;
+  }
+  const modal = document.getElementById('loginModal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  document.getElementById('loginPassInput').focus();
+};
+
+window.closeLoginModal = function() {
+  const modal = document.getElementById('loginModal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  document.getElementById('loginForm').reset();
+};
+
+document.getElementById('loginForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const entered = document.getElementById('loginPassInput').value;
+  if (entered !== ADMIN_PASSCODE) {
+    alert("Wrong Admin Passcode!");
+    return;
+  }
+  isAdmin = true;
+  sessionStorage.setItem(ADMIN_AUTH_KEY, 'true');
+  syncAdminUI();
+  closeLoginModal();
+});
+
+// ==========================================
+// 3. HERO ASSIGNMENT NOTICE LOGIC
+// ==========================================
 function renderCountdown(deadlineIso) {
   const badge = document.getElementById('noticeCountdown');
   const diffMs = new Date(deadlineIso).getTime() - Date.now();
@@ -81,6 +144,7 @@ async function loadAssignmentNotice() {
 }
 
 window.openNoticeModal = function() {
+  if (!isAdmin) return;
   const current = JSON.parse(localStorage.getItem(NOTICE_CACHE_KEY) || 'null');
   if (current) {
     document.getElementById('noticeSubject').value = current.subject;
@@ -101,8 +165,8 @@ window.closeNoticeModal = function() {
 
 document.getElementById('noticeForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (document.getElementById('noticePass').value !== ADMIN_PASSCODE) {
-    alert("Wrong Admin Passcode!");
+  if (!isAdmin) {
+    alert("Admin login required!");
     return;
   }
   const btn = document.getElementById('saveNoticeBtn');
@@ -132,6 +196,22 @@ document.getElementById('noticeForm').addEventListener('submit', async (e) => {
   }
 });
 
+// ==========================================
+// 4. SUBJECT EXPLORER & NOTES SYNC
+// ==========================================
+function updateSubjectExplorerUI() {
+  document.querySelectorAll('[data-count-for]').forEach(badge => {
+    const subj = badge.getAttribute('data-count-for');
+    const count = allNotes.filter(n => n.subject === subj).length;
+    badge.textContent = count;
+  });
+
+  document.querySelectorAll('.subject-card').forEach(card => {
+    const isSelected = currentFilter === card.getAttribute('data-subject');
+    card.classList.toggle('subject-card-active', isSelected);
+  });
+}
+
 async function loadNotes() {
   if (navigator.onLine && isConfigured) {
     try {
@@ -155,6 +235,8 @@ window.toggleOfflineOnly = function() {
 };
 
 window.renderNotes = function() {
+  updateSubjectExplorerUI();
+
   const container = document.getElementById('notesList');
   const searchTerm = document.getElementById('searchInput').value.toLowerCase();
 
@@ -168,7 +250,7 @@ window.renderNotes = function() {
   if (filtered.length === 0) {
     container.innerHTML = `<div class="glass rounded-2xl p-8 col-span-full text-center">
       <p class="text-slate-300 font-semibold text-sm mb-1">No lecture notes found</p>
-      <p class="text-slate-400 text-xs">Click "+ Upload Note" at the top right to add PDFs or images for your batch.</p>
+      <p class="text-slate-400 text-xs">Lecture notes uploaded by Admin will appear here for the batch.</p>
     </div>`;
     return;
   }
@@ -216,20 +298,14 @@ window.saveForOffline = async function(url, btn) {
   }
 };
 
-window.filterNotes = function(subject, btn) {
+window.filterNotes = function(subject) {
   currentFilter = subject;
-  document.querySelectorAll('.tab-btn').forEach(b => {
-    b.classList.remove('bg-amber-500', 'text-slate-950', 'font-semibold');
-    b.classList.add('glass', 'text-slate-300');
-  });
-  if (btn) {
-    btn.classList.add('bg-amber-500', 'text-slate-950', 'font-semibold');
-    btn.classList.remove('glass', 'text-slate-300');
-  }
+  updateSubjectExplorerUI();
   renderNotes();
 };
 
 window.toggleAdminModal = () => {
+  if (!isAdmin) return;
   const modal = document.getElementById('adminModal');
   modal.classList.toggle('hidden');
   modal.classList.toggle('flex');
@@ -237,8 +313,8 @@ window.toggleAdminModal = () => {
 
 document.getElementById('uploadForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (document.getElementById('adminPass').value !== ADMIN_PASSCODE) {
-    alert("Wrong Admin Passcode!");
+  if (!isAdmin) {
+    alert("Only Admin can upload notes!");
     return;
   }
   if (!isConfigured) {
@@ -280,5 +356,6 @@ document.getElementById('uploadForm').addEventListener('submit', async (e) => {
   }
 });
 
+syncAdminUI();
 loadAssignmentNotice();
 loadNotes();
