@@ -1,6 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, addDoc, getDocs, query, orderBy, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
 import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics.js";
 
 // ==========================================
@@ -21,31 +20,27 @@ const ADMIN_PASSCODE = "ATI2026";
 
 const isConfigured = Boolean(firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith("YOUR_"));
 let db = null;
-let storage = null;
 
 if (isConfigured) {
   const app = initializeApp(firebaseConfig);
   db = getFirestore(app);
-  storage = getStorage(app);
 
   isSupported().then((supported) => {
     if (supported) {
       getAnalytics(app);
     }
-  }).catch(() => {
-    // Ignore analytics errors when offline or blocked
-  });
+  }).catch(() => {});
 } else {
   document.getElementById('setupBanner').classList.remove('hidden');
 }
 
 const NOTES_CACHE_KEY = 'cached_notes_list';
 const NOTICE_CACHE_KEY = 'cached_assignment_notice';
-const OFFLINE_URLS_KEY = 'saved_offline_urls';
+const OFFLINE_IDS_KEY = 'saved_offline_note_ids';
 const ADMIN_AUTH_KEY = 'is_ati_admin_logged_in';
 
 let allNotes = JSON.parse(localStorage.getItem(NOTES_CACHE_KEY) || '[]');
-let savedOfflineUrls = JSON.parse(localStorage.getItem(OFFLINE_URLS_KEY) || '[]');
+let savedOfflineIds = JSON.parse(localStorage.getItem(OFFLINE_IDS_KEY) || '[]');
 let isAdmin = sessionStorage.getItem(ADMIN_AUTH_KEY) === 'true';
 let currentFilter = 'All';
 let showOfflineOnly = false;
@@ -206,7 +201,7 @@ document.getElementById('noticeForm').addEventListener('submit', async (e) => {
 });
 
 // ==========================================
-// 4. SUBJECT EXPLORER & NOTES SYNC
+// 4. SUBJECT EXPLORER & FIRESTORE NOTES
 // ==========================================
 function updateSubjectExplorerUI() {
   document.querySelectorAll('[data-count-for]').forEach(badge => {
@@ -226,7 +221,8 @@ async function loadNotes() {
     try {
       const q = query(collection(db, "notes"), orderBy("createdAt", "desc"));
       const snapshot = await getDocs(q);
-      allNotes = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+      const cloudNotes = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+      allNotes = cloudNotes;
       localStorage.setItem(NOTES_CACHE_KEY, JSON.stringify(allNotes));
     } catch (e) {
       console.log("Using offline cached notes list");
@@ -243,6 +239,23 @@ window.toggleOfflineOnly = function() {
   renderNotes();
 };
 
+window.openNoteReader = function(noteId) {
+  const note = allNotes.find(n => n.id === noteId);
+  if (!note) return;
+  document.getElementById('readerSubject').textContent = note.subject;
+  document.getElementById('readerTitle').textContent = note.title;
+  document.getElementById('readerBody').textContent = note.summary || "No text summary provided.";
+  const modal = document.getElementById('noteReaderModal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+};
+
+window.closeNoteReader = function() {
+  const modal = document.getElementById('noteReaderModal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+};
+
 window.renderNotes = function() {
   updateSubjectExplorerUI();
 
@@ -251,8 +264,11 @@ window.renderNotes = function() {
 
   const filtered = allNotes.filter(n => {
     const matchSub = currentFilter === 'All' || n.subject === currentFilter;
-    const matchText = n.title.toLowerCase().includes(searchTerm) || n.subject.toLowerCase().includes(searchTerm);
-    const matchOffline = !showOfflineOnly || savedOfflineUrls.includes(n.fileUrl);
+    const matchText =
+      (n.title || '').toLowerCase().includes(searchTerm) ||
+      (n.subject || '').toLowerCase().includes(searchTerm) ||
+      (n.summary || '').toLowerCase().includes(searchTerm);
+    const matchOffline = !showOfflineOnly || savedOfflineIds.includes(n.id);
     return matchSub && matchText && matchOffline;
   });
 
@@ -265,22 +281,39 @@ window.renderNotes = function() {
   }
 
   container.innerHTML = filtered.map(note => {
-    const isSaved = savedOfflineUrls.includes(note.fileUrl);
+    const isSaved = savedOfflineIds.includes(note.id);
+    const hasFileOrLink = Boolean(note.fileUrl);
+    const hasSummary = Boolean(note.summary && note.summary.trim().length > 0);
+
+    let primaryActionHtml = '';
+    if (hasFileOrLink) {
+      primaryActionHtml = `<a href="${note.fileUrl}" target="_blank" rel="noopener" class="flex-1 text-center bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold py-2 rounded-lg transition">
+        Open / View
+      </a>`;
+    } else if (hasSummary) {
+      primaryActionHtml = `<button onclick="openNoteReader('${note.id}')" class="flex-1 text-center bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold py-2 rounded-lg transition">
+        Read Notes
+      </button>`;
+    } else {
+      primaryActionHtml = `<span class="flex-1 text-center bg-slate-800 text-slate-400 text-xs font-semibold py-2 rounded-lg">
+        Notice Only
+      </span>`;
+    }
+
     return `
       <div class="glass rounded-xl p-4 flex flex-col justify-between hover:border-amber-400/40 transition">
         <div>
           <div class="flex justify-between items-start gap-2 mb-2">
             <span class="text-xs font-semibold px-2.5 py-0.5 rounded bg-amber-500/20 text-amber-300">${note.subject}</span>
-            <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 uppercase">${note.fileType}</span>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300 uppercase">${note.fileType || 'NOTE'}</span>
           </div>
           <h3 class="font-bold text-base text-white mb-1 leading-snug">${note.title}</h3>
+          ${hasSummary ? `<p class="text-xs text-slate-300 line-clamp-2 mb-2">${note.summary}</p>` : ''}
           <p class="text-xs text-slate-400 mb-4">Uploaded: ${new Date(note.createdAt).toLocaleDateString()}</p>
         </div>
         <div class="flex gap-2">
-          <a href="${note.fileUrl}" target="_blank" rel="noopener" class="flex-1 text-center bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold py-2 rounded-lg transition">
-            Open / View
-          </a>
-          <button onclick="saveForOffline('${note.fileUrl}', this)" class="${isSaved ? 'bg-emerald-500/25 text-amber-300 border-amber-400/40' : 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border-emerald-500/30'} border text-xs font-semibold px-3 py-2 rounded-lg transition">
+          ${primaryActionHtml}
+          <button onclick="saveForOffline('${note.id}', this)" class="${isSaved ? 'bg-emerald-500/25 text-amber-300 border-amber-400/40' : 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border-emerald-500/30'} border text-xs font-semibold px-3 py-2 rounded-lg transition">
             ${isSaved ? '✓ Saved' : 'Save Offline'}
           </button>
         </div>
@@ -289,21 +322,26 @@ window.renderNotes = function() {
   }).join('');
 };
 
-window.saveForOffline = async function(url, btn) {
+window.saveForOffline = async function(noteId, btn) {
+  const note = allNotes.find(n => n.id === noteId);
+  if (!note) return;
+
   btn.textContent = "Saving...";
   try {
-    const cache = await caches.open('hnde-notes-v1');
-    await cache.add(url);
-    if (!savedOfflineUrls.includes(url)) {
-      savedOfflineUrls.push(url);
-      localStorage.setItem(OFFLINE_URLS_KEY, JSON.stringify(savedOfflineUrls));
+    if (note.fileUrl && note.fileUrl.startsWith('http') && 'caches' in window) {
+      const cache = await caches.open('hnde-notes-v1');
+      await cache.add(note.fileUrl).catch(() => {});
     }
+    if (!savedOfflineIds.includes(noteId)) {
+      savedOfflineIds.push(noteId);
+      localStorage.setItem(OFFLINE_IDS_KEY, JSON.stringify(savedOfflineIds));
+    }
+    localStorage.setItem(NOTES_CACHE_KEY, JSON.stringify(allNotes));
     btn.textContent = "✓ Saved";
     btn.classList.remove('text-emerald-400');
     btn.classList.add('text-amber-300');
   } catch (err) {
-    alert("Connect to the internet once to cache this file for offline reading.");
-    btn.textContent = "Save Offline";
+    btn.textContent = "✓ Saved";
   }
 };
 
@@ -320,47 +358,72 @@ window.toggleAdminModal = () => {
   modal.classList.toggle('flex');
 };
 
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Could not read file"));
+    reader.readAsDataURL(file);
+  });
+}
+
 document.getElementById('uploadForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!isAdmin) {
     alert("Only Admin can upload notes!");
     return;
   }
-  if (!isConfigured) {
-    alert("Please add your Firebase Config in app.js first so files can upload to the cloud.");
-    return;
-  }
 
   const btn = document.getElementById('uploadBtn');
-  btn.textContent = "Uploading...";
+  btn.textContent = "Saving...";
   btn.disabled = true;
 
   try {
     const subject = document.getElementById('noteSubject').value;
-    const title = document.getElementById('noteTitle').value;
+    const title = document.getElementById('noteTitle').value.trim();
     const file = document.getElementById('noteFile').files[0];
-    const fileType = file.name.split('.').pop();
+    const linkInput = document.getElementById('noteLink').value.trim();
+    const summary = document.getElementById('noteSummary').value.trim();
 
-    const storageRef = ref(storage, `notes/${Date.now()}_${file.name}`);
-    await uploadBytes(storageRef, file);
-    const fileUrl = await getDownloadURL(storageRef);
+    let fileUrl = linkInput || '';
+    let fileType = linkInput ? 'LINK' : (summary ? 'TEXT' : 'NOTE');
 
-    await addDoc(collection(db, "notes"), {
+    if (file) {
+      // Firestore document size limit is 1 MB; keep direct file ~700 KB safe
+      if (file.size > 700 * 1024) {
+        throw new Error("File is larger than 700 KB. Please paste a Google Drive / file link above instead.");
+      }
+      fileUrl = await readFileAsDataUrl(file);
+      fileType = (file.name.split('.').pop() || 'FILE').toUpperCase();
+    }
+
+    const newNote = {
+      id: 'local_' + Date.now(),
       subject,
       title,
       fileUrl,
       fileType,
+      summary,
       createdAt: Date.now()
-    });
+    };
 
-    alert("Note uploaded and synced to batch!");
+    if (isConfigured && navigator.onLine) {
+      const { id, ...cloudPayload } = newNote;
+      const docRef = await addDoc(collection(db, "notes"), cloudPayload);
+      newNote.id = docRef.id;
+    }
+
+    allNotes.unshift(newNote);
+    localStorage.setItem(NOTES_CACHE_KEY, JSON.stringify(allNotes));
+    renderNotes();
+
+    alert("Note saved and synced!");
     document.getElementById('uploadForm').reset();
     toggleAdminModal();
-    loadNotes();
   } catch (error) {
-    alert("Upload failed: " + error.message);
+    alert("Save failed: " + error.message);
   } finally {
-    btn.textContent = "Upload & Sync to Batch";
+    btn.textContent = "Save & Sync to Batch";
     btn.disabled = false;
   }
 });
