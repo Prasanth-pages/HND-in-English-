@@ -1,24 +1,25 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, addDoc, getDocs, query, orderBy, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
+import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics.js";
 
 // ==========================================
-// 1. FIREBASE CONFIG (HND English ATI)
+// 1. FIREBASE CONFIG (hnd-in-english-ati)
 // ==========================================
 const firebaseConfig = {
-  apiKey: "AIzaSyCM2_2lFcp9sb6UI4ZP19yqv8b52VXzZlE",
-  authDomain: "hnd-english-ati.firebaseapp.com",
-  projectId: "hnd-english-ati",
-  storageBucket: "hnd-english-ati.firebasestorage.app",
-  messagingSenderId: "550299136719",
-  appId: "1:550299136719:web:8f379fe837a273c24e7dba",
-  measurementId: "G-VTNLGXKKSE"
+  apiKey: "AIzaSyAAiEmVqxL0VZdeJF_z1BBFnIbmU_mbTAs",
+  authDomain: "hnd-in-english-ati.firebaseapp.com",
+  projectId: "hnd-in-english-ati",
+  storageBucket: "hnd-in-english-ati.firebasestorage.app",
+  messagingSenderId: "660621656198",
+  appId: "1:660621656198:web:2ca86e8ff7b4ee04da5107",
+  measurementId: "G-307M46XLW6"
 };
 
 // Change this to your secret Admin Passcode
 const ADMIN_PASSCODE = "ATI2026";
 
-const isConfigured = firebaseConfig.apiKey !== "YOUR_API_KEY";
+const isConfigured = Boolean(firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith("YOUR_"));
 let db = null;
 let storage = null;
 
@@ -26,6 +27,14 @@ if (isConfigured) {
   const app = initializeApp(firebaseConfig);
   db = getFirestore(app);
   storage = getStorage(app);
+
+  isSupported().then((supported) => {
+    if (supported) {
+      getAnalytics(app);
+    }
+  }).catch(() => {
+    // Ignore analytics errors when offline or blocked
+  });
 } else {
   document.getElementById('setupBanner').classList.remove('hidden');
 }
