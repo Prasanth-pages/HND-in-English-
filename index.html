@@ -181,7 +181,7 @@
   <!-- Setup Warning Banner -->
   <div id="setupBanner" class="px-4 mb-4 max-w-6xl mx-auto hidden">
     <div class="rounded-xl bg-amber-500/15 border border-amber-400/40 p-3 text-xs text-amber-200">
-      <strong>Setup Note:</strong> Paste your Firebase Config inside <code>app.js</code> so uploaded PDFs and notices sync live across all batchmates' devices.
+      <strong>Setup Note:</strong> Paste your Firebase Config inside <code>app.js</code> so uploaded notes and notices sync live across all batchmates' devices.
     </div>
   </div>
 
@@ -245,9 +245,9 @@
     </div>
   </div>
 
-  <!-- Admin Upload Note Modal (Admin Only) -->
+  <!-- Admin Upload Note Modal (Admin Only - Firestore Free Mode) -->
   <div id="adminModal" class="fixed inset-0 bg-black/80 hidden items-center justify-center p-4 z-50">
-    <div class="glass rounded-2xl p-6 w-full max-w-md">
+    <div class="glass rounded-2xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
       <div class="flex justify-between items-center mb-4">
         <h2 class="text-lg font-bold text-amber-400">Upload Lecture Note</h2>
         <button onclick="toggleAdminModal()" class="text-slate-400 hover:text-white text-xl">&times;</button>
@@ -269,13 +269,35 @@
           <input type="text" id="noteTitle" required placeholder="e.g. Week 01 - Scanning & Skimming" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
         </div>
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Select PDF or Image</label>
-          <input type="file" id="noteFile" accept=".pdf,image/*" required class="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-amber-500 file:text-slate-950 file:font-semibold">
+          <label class="block text-xs text-slate-400 mb-1">Small PDF or Image (Up to ~700 KB)</label>
+          <input type="file" id="noteFile" accept=".pdf,image/*" class="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-amber-500 file:text-slate-950 file:font-semibold">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Or Large File Link (Google Drive / LMS / URL)</label>
+          <input type="url" id="noteLink" placeholder="https://drive.google.com/..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Study Notes / Summary (Optional)</label>
+          <textarea id="noteSummary" rows="3" placeholder="Key points, definitions, or reading instructions..." class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"></textarea>
         </div>
         <button type="submit" id="uploadBtn" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2.5 rounded-xl text-sm mt-2">
-          Upload & Sync to Batch
+          Save & Sync to Batch
         </button>
       </form>
+    </div>
+  </div>
+
+  <!-- Note Reader Modal (For Summary / Text Notes) -->
+  <div id="noteReaderModal" class="fixed inset-0 bg-black/80 hidden items-center justify-center p-4 z-50">
+    <div class="glass rounded-2xl p-6 w-full max-w-lg max-h-[85vh] overflow-y-auto">
+      <div class="flex justify-between items-start gap-3 mb-3">
+        <div>
+          <span id="readerSubject" class="text-xs font-semibold px-2.5 py-0.5 rounded bg-amber-500/20 text-amber-300"></span>
+          <h2 id="readerTitle" class="text-lg font-bold text-white mt-2"></h2>
+        </div>
+        <button onclick="closeNoteReader()" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <div id="readerBody" class="text-sm text-slate-300 whitespace-pre-line leading-relaxed bg-slate-900/70 rounded-xl p-4 border border-white/10"></div>
     </div>
   </div>
 
